@@ -4,6 +4,34 @@
   var WebApp = window.WebApp || null;
   var storage = null;
   var userInfo = null;
+  var appState = null;
+
+  function utf8FromBase64(str) {
+    try {
+      var norm = String(str).replace(/-/g, '+').replace(/_/g, '/');
+      while (norm.length % 4) norm += '=';
+      var bin = atob(norm);
+      if (typeof TextDecoder !== 'undefined') {
+        var bytes = new Uint8Array(bin.length);
+        for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        return new TextDecoder('utf-8').decode(bytes);
+      }
+      return decodeURIComponent(escape(bin));
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function parseState(sp) {
+    if (!sp || typeof sp !== 'string') return null;
+    try {
+      var s = utf8FromBase64(sp);
+      if (!s) return null;
+      var o = JSON.parse(s);
+      if (o && typeof o === 'object' && typeof o.q === 'number') return o;
+    } catch (e) { /* не наш payload */ }
+    return null;
+  }
 
   function initUser() {
     var user = null;
@@ -16,6 +44,8 @@
         startParam = WebApp.initDataUnsafe.start_param || '';
       }
     } catch (e) { /* bridge может быть недоступен */ }
+
+    appState = parseState(startParam);
 
     if (user && user.first_name) {
       document.getElementById('userName').textContent = user.first_name +
@@ -61,9 +91,27 @@
   }
 
   function renderStats() {
-    var q = lsGet('totalAsked', 0);
-    var t = lsGet('testsTaken', 0);
-    var f = lsGet('freeLeft', 15);
+    var q;
+    var t;
+    var f;
+    var label = document.getElementById('statFreeLabel');
+    if (appState) {
+      q = appState.q || 0;
+      t = appState.t || 0;
+      if (appState.u && appState.u > Date.now()) {
+        var days = Math.max(0, Math.ceil((appState.u - Date.now()) / 86400000));
+        f = days + ' дн.';
+        if (label) label.innerHTML = 'Подписка<br>активна';
+      } else {
+        f = (appState.f === null || appState.f === undefined) ? 0 : appState.f;
+        if (label) label.innerHTML = 'Бесплатных<br>осталось';
+      }
+    } else {
+      q = lsGet('totalAsked', 0);
+      t = lsGet('testsTaken', 0);
+      f = lsGet('freeLeft', 15);
+      if (label) label.innerHTML = 'Бесплатных<br>осталось';
+    }
     document.getElementById('statQuestions').textContent = String(q);
     document.getElementById('statTests').textContent = String(t);
     document.getElementById('statFree').textContent = String(f);
@@ -156,18 +204,33 @@
   function showSub() {
     var card = document.getElementById('subCard');
     card.hidden = false;
-    var plan = lsGet('subPlan', '');
-    var until = lsGet('paidUntil', 0);
     var info;
-    if (until > Date.now()) {
-      var d = new Date(until);
-      info = 'Подписка активна до ' + d.toLocaleDateString('ru-RU');
-    } else if (plan === '3m') {
-      info = 'Подписка (3 месяца) оформлена и ожидает подтверждения оплаты владельцем.';
-    } else if (plan === 'month') {
-      info = 'Подписка (1 месяц) оформлена и ожидает подтверждения оплаты владельцем.';
+    if (appState) {
+      var untilTs = Number(appState.u) || 0;
+      if (untilTs > Date.now()) {
+        var d1 = new Date(untilTs);
+        var daysLeft = Math.max(1, Math.ceil((untilTs - Date.now()) / 86400000));
+        info = 'Подписка активна до ' + d1.toLocaleDateString('ru-RU') + ' (осталось ' + daysLeft + ' дн.).' +
+          '\nСегодня вопросов: ' + (appState.d || 0) + ' из ' + (appState.dl || 20) + '.' +
+          '\nЗа неделю вопросов: ' + (appState.w || 0) + '.';
+      } else {
+        var f0 = (appState.f === null || appState.f === undefined) ? 0 : appState.f;
+        info = 'Подписки нет. Бесплатных вопросов осталось: ' + f0 + '.' +
+          '\nЗа неделю вопросов: ' + (appState.w || 0) + '.';
+      }
     } else {
-      info = 'Подписки нет. Есть бесплатные вопросы — задай их боту в чате.';
+      var plan = lsGet('subPlan', '');
+      var until = lsGet('paidUntil', 0);
+      if (until > Date.now()) {
+        var d = new Date(until);
+        info = 'Подписка активна до ' + d.toLocaleDateString('ru-RU');
+      } else if (plan === '3m') {
+        info = 'Подписка (3 месяца) оформлена и ожидает подтверждения оплаты владельцем.';
+      } else if (plan === 'month') {
+        info = 'Подписка (1 месяц) оформлена и ожидает подтверждения оплаты владельцем.';
+      } else {
+        info = 'Подписки нет. Есть бесплатные вопросы — задай их боту в чате.';
+      }
     }
     document.getElementById('subInfo').textContent = info;
   }
@@ -193,6 +256,16 @@
   function init() {
     if (WebApp && WebApp.DeviceStorage) storage = WebApp.DeviceStorage;
     initUser();
+    var note = document.getElementById('syncNote');
+    if (note) note.hidden = !appState;
+    if (appState) {
+      lsSet('totalAsked', appState.q || 0);
+      lsSet('testsTaken', appState.t || 0);
+      if (appState.f !== null && appState.f !== undefined) lsSet('freeLeft', appState.f);
+      lsSet('paidUntil', appState.u || 0);
+      renderStats();
+      return;
+    }
     renderStats();
     storageGet('subPlan', '').then(function (v) { lsSet('subPlan', v || ''); });
     storageGet('paidUntil', 0).then(function (v) { lsSet('paidUntil', Number(v) || 0); });

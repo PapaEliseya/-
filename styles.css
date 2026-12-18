@@ -119,6 +119,15 @@ body {
 
 .sub-item:last-child { border-bottom: none; }
 
+.sync-note {
+  font-size: 12px;
+  color: #617085;
+  line-height: 1.4;
+  margin: -4px 2px 12px;
+}
+
+#subInfo { white-space: pre-line; }
+
 #inviteInfo {
   font-size: 14px;
   color: #4d5b6d;
