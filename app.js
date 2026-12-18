@@ -3,6 +3,7 @@
 
   var WebApp = window.WebApp || null;
   var storage = null;
+  var userInfo = null;
 
   function initUser() {
     var user = null;
@@ -23,7 +24,8 @@
     if (startParam && startParam.indexOf('sub') === 0) {
       showSub();
     }
-    return { user: user, chat: chat, startParam: startParam };
+    userInfo = { user: user, chat: chat, startParam: startParam };
+    return userInfo;
   }
 
   function lsGet(key, def) {
@@ -67,13 +69,87 @@
     document.getElementById('statFree').textContent = String(f);
   }
 
-  function openBotLink(payload) {
+  function botStartLink(payload) {
     var link = 'https://max.ru/se14454230_1_bot';
-    if (payload) link += '?startapp=' + encodeURIComponent(payload);
+    if (payload) link += '?start=' + encodeURIComponent(payload);
+    return link;
+  }
+
+  function openBotStart(payload) {
+    var link = botStartLink(payload);
     if (WebApp && typeof WebApp.openMaxLink === 'function') {
-      WebApp.openMaxLink(link);
-    } else {
-      window.open(link, '_blank');
+      try {
+        WebApp.openMaxLink(link);
+        return;
+      } catch (e) { /* fallthrough */ }
+    }
+    window.open(link, '_blank');
+  }
+
+  var inviteLink = '';
+
+  function legacyCopy(text) {
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      var ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return ok;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      return navigator.clipboard.writeText(text).then(function () { return true; })
+        .catch(function () { return legacyCopy(text); });
+    }
+    return Promise.resolve(legacyCopy(text));
+  }
+
+  function showInvite() {
+    var card = document.getElementById('inviteCard');
+    card.hidden = false;
+    var uid = userInfo && userInfo.user && userInfo.user.id;
+    var linkEl = document.getElementById('inviteLink');
+    var copyBtn = document.getElementById('btnCopyInvite');
+    var shareBtn = document.getElementById('btnShareInvite');
+    if (!uid) {
+      linkEl.textContent = 'Не получилось узнать твой ID. Открой мини-приложение из чата с ботом в MAX — тогда ссылка появится.';
+      copyBtn.hidden = true;
+      shareBtn.hidden = true;
+      return;
+    }
+    inviteLink = botStartLink('parent_' + uid);
+    linkEl.textContent = inviteLink;
+    copyBtn.hidden = false;
+    shareBtn.hidden = !(WebApp && typeof WebApp.shareMaxContent === 'function');
+  }
+
+  function copyInvite() {
+    var btn = document.getElementById('btnCopyInvite');
+    if (!inviteLink) return;
+    copyText(inviteLink).then(function (ok) {
+      btn.textContent = ok ? 'Скопировано' : 'Не удалось скопировать — скопируй вручную';
+      setTimeout(function () { btn.textContent = 'Скопировать ссылку'; }, 2000);
+    });
+  }
+
+  function shareInvite() {
+    if (!inviteLink) return;
+    try {
+      WebApp.shareMaxContent({
+        text: 'Приглашаю в УчёбаПро — помощник по учёбе для школьников. Открой ссылку в MAX и нажми «Начать»:',
+        link: inviteLink
+      }).catch(function () { copyInvite(); });
+    } catch (e) {
+      copyInvite();
     }
   }
 
@@ -97,10 +173,10 @@
   }
 
   document.getElementById('btnQuestion').addEventListener('click', function () {
-    openBotLink('');
+    openBotStart('');
   });
   document.getElementById('btnStart').addEventListener('click', function () {
-    openBotLink('quiz');
+    openBotStart('quiz');
   });
   document.getElementById('btnSub').addEventListener('click', function () {
     showSub();
@@ -108,8 +184,11 @@
     card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   });
   document.getElementById('btnInvite').addEventListener('click', function () {
-    openBotLink('parent');
+    showInvite();
+    document.getElementById('inviteCard').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   });
+  document.getElementById('btnCopyInvite').addEventListener('click', copyInvite);
+  document.getElementById('btnShareInvite').addEventListener('click', shareInvite);
 
   function init() {
     if (WebApp && WebApp.DeviceStorage) storage = WebApp.DeviceStorage;

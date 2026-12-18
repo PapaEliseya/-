@@ -119,6 +119,23 @@ body {
 
 .sub-item:last-child { border-bottom: none; }
 
+#inviteInfo {
+  font-size: 14px;
+  color: #4d5b6d;
+  line-height: 1.45;
+  margin-bottom: 10px;
+}
+
+.invite-link {
+  word-break: break-all;
+  background: #eef2fb;
+  border-radius: 8px;
+  padding: 10px;
+  font-size: 13px;
+  color: #234177;
+  margin-bottom: 10px;
+}
+
 .footer {
   text-align: center;
   color: #94a1b3;
